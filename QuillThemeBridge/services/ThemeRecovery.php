@@ -1,7 +1,8 @@
 <?php
 namespace QuillThemeBridge\services;
 
-use database\interface\ITransactionalProvider;
+use dbms\facade\DataBase;
+use dbms\query\Filter;
 use Quill\models\QuillPage;
 use Quill\services\editor\ExternalPageOverrides;
 use ThemeEngine\service\Engine;
@@ -11,17 +12,13 @@ final class ThemeRecovery
 {
     private ?array $mappings = null;
 
-    public function __construct(private readonly Engine $engine, private readonly ITransactionalProvider $db) {}
+    public function __construct(private readonly Engine $engine, private readonly DataBase $db) {}
 
     private function mappings(): array
     {
         if ($this->mappings !== null) return $this->mappings;
-        $statement = $this->db->execute('SELECT theme_key, previous_theme_key, theme_name FROM quill_theme_bridge_recovery');
-        try {
-            return $this->mappings = $statement->fetchAll(\PDO::FETCH_UNIQUE | \PDO::FETCH_ASSOC);
-        } finally {
-            $statement->closeCursor();
-        }
+        $rows = $this->db->source('quill_theme_bridge_recovery')->get();
+        return $this->mappings = array_column($rows, null, 'theme_key');
     }
 
     public function previousThemeId(int $themeId): ?int
@@ -89,23 +86,24 @@ final class ThemeRecovery
         $mappings = $this->mappings();
         if ($this->previousThemeId($themeId) === $previousId) return;
         if (isset($mappings[$themeId])) throw new \DomainException('The installed ID already has a recovery mapping.');
-        $bindings = [':theme' => $themeId, ':previous' => $previousId, ':name' => $themeName];
+        $source = $this->db->source('quill_theme_bridge_recovery');
         foreach ($mappings as $installed => $mapping) {
             if ((int) $mapping['previous_theme_key'] !== $previousId) continue;
             if (isset($this->engine->registry->all()[$installed]) || $mapping['theme_name'] !== $themeName) {
                 throw new \DomainException('The previous ID is already mapped to another theme.');
             }
-            $statement = $this->db->execute('UPDATE quill_theme_bridge_recovery SET theme_key = :theme WHERE theme_key = :installed AND previous_theme_key = :previous AND theme_name = :name',
-                $bindings + [':installed' => (int) $installed]);
-            try {
-                if ($statement->rowCount() !== 1) throw new \DomainException('The recovery mapping changed. Run the command again.');
-            } finally {
-                $statement->closeCursor();
+            $query = $source->where(Filter::allOf(
+                Filter::eq('theme_key', (int) $installed),
+                Filter::eq('previous_theme_key', $previousId),
+                Filter::eq('theme_name', $themeName),
+            ));
+            if (!$this->db->updateMatching($query, ['theme_key' => $themeId])) {
+                throw new \DomainException('The recovery mapping changed. Run the command again.');
             }
             $this->mappings = null;
             return;
         }
-        $this->db->execute('INSERT INTO quill_theme_bridge_recovery (theme_key, previous_theme_key, theme_name) VALUES (:theme, :previous, :name)', $bindings)->closeCursor();
+        $source->insert(['theme_key' => $themeId, 'previous_theme_key' => $previousId, 'theme_name' => $themeName]);
         $this->mappings = null;
     }
 }

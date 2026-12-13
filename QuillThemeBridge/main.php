@@ -16,7 +16,7 @@ final class QuillThemeBridge extends RuntimeAPI
     {
         $engine = $this->getShared('ThemeEngine', 'engine', Engine::class) ?? throw new \LogicException('Missing ThemeEngine engine.');
         $context = new \context\Context(__DIR__, 'QuillThemeBridge', (string) $this->getInfo()['id']);
-        $database = new \database\provider\DatabaseProvider();
+        $database = new \dbms\facade\DataBase();
         $links = new DatabaseLinks($database);
         $recovery = new ThemeRecovery($engine, $database);
         $styles = new \QuillThemeBridge\services\ThemeStyles($engine, $recovery);

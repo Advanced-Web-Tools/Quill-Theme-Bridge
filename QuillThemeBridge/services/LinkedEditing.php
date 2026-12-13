@@ -18,7 +18,7 @@ final class LinkedEditing
         if (!$admin->checkAuthentication() || !$admin->checkPermission(1) || !(new Csrf())->validateToken($csrfToken)) {
             throw new \DomainException('Authenticated Quill permission and a valid CSRF token are required.');
         }
-        return $admin->getKey();
+        return $admin->id;
     }
     public function create(int $themeKey, string $pageKey, string $name, string $csrfToken): QuillPage
     {
@@ -42,7 +42,7 @@ final class LinkedEditing
         return $page->transaction(function () use ($page, $themeKey, $pageKey, $name, $adminId, $document) {
             $page->name = $name; $page->admin_id = $adminId; $page->source_type = 'quill'; $page->status = 'draft'; $page->lock_version = 1;
             $page->setDocument(new \stdClass());
-            if ($page->saveModel() === null) throw new \RuntimeException('Cannot create linked draft.');
+            if ($page->save() === null) throw new \RuntimeException('Cannot create linked draft.');
             (new EditorDocumentSaver())->save($page, $document, 1, 'draft', $adminId);
             $this->links->link($themeKey, $pageKey, $page->getKey());
             $page->selectByID($page->getKey()); return $page;
